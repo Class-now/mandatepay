@@ -2,7 +2,7 @@
 
 Give your AI agent a **mandate**, not a wallet.
 
-**Demo video (2:40):** [video/mandatepay-demo.mp4](video/mandatepay-demo.mp4) · **Live console:** https://class-now.github.io/mandatepay/
+**Demo video (2:40):** [video/mandatepay-demo.mp4](video/mandatepay-demo.mp4) · **Live console:** https://class-now.github.io/mandatepay/ · **Merchant SDK:** [pay with mandate](#merchant-sdk-pay-with-mandate-sdkindexts)
 
 AI agents are starting to buy things: API credits, train tickets, cloud hours, data. Today the choice is bad either way. Hand the agent a funded private key and one prompt injection can drain it. Make it ask a human for every purchase and it is no longer an agent.
 
@@ -74,10 +74,12 @@ Needs Node 22+.
 
 ```bash
 npm install
-npm test          # 24 tests: caps, budget windows, allow-list, revoke, freeze, expiry,
+npm test          # 30 tests: caps, budget windows, allow-list, revoke, freeze, expiry,
                   # escalation approve/reject/expire, gasless intents, replay and tamper checks,
-                  # payee handles, confirmation of payee, agent identity
+                  # payee handles, confirmation of payee, agent identity,
+                  # SDK checkout (402 → intent → relay → verify), phishing and replay refusals
 npm run identity  # confirmation of payee + agent identity walkthrough
+npm run checkout  # HTTP 402 "pay with mandate" checkout with the merchant SDK
 npm run demo      # the full story on a local Shanghai chain with a stand-in tUSD8
 ```
 
@@ -157,6 +159,45 @@ Handles are lowercase `a-z 0-9 -`, 3 to 32 characters (no `Coffee-Shop` vs `coff
 
 The merchant received 0.3 tUSD8; the look-alike received nothing.
 
+## Merchant SDK: pay with mandate (`sdk/index.ts`)
+
+A merchant should not need to know anything about mandates to get paid by an agent. `sdk/index.ts` is one file with one dependency (viem) that any TypeScript service can copy in. It turns any paid HTTP endpoint into a **402 Payment Required → signed intent → paid** exchange, where the merchant relays the agent's signature and pays the gas, so the agent still never holds tQDAY.
+
+```
+ merchant API                         agent (session key, no gas)                 Aevum
+ ────────────                         ───────────────────────────                 ─────
+ GET /report ─ 402 + PaymentRequest ─▶ checkPaymentRequest()  chain, vault, PayeeDirectory,
+                                                              allow-list, budget, replay
+                                       signPaymentIntent()    EIP-712, off-chain
+ ◀──────── X-Mandate-Payment header ── encodePaymentHeader()
+ matchesRequest()   same payee, amount, invoice, deadline
+ submitIntent()     simulate first (no gas on a bad intent), then payWithSig ─────────▶ MandateVault
+ verifyPayment()    Paid / PaymentEscalated in the receipt, right vault, merchant, amount, invoice ◀─
+ 200 + content      (202 when the owner must approve; pendingStatus() to follow up)
+```
+
+| Side | Function | What it guarantees |
+|---|---|---|
+| Merchant | `createPaymentRequest` | Amount, `payTo`, the merchant's PayeeDirectory handle, an invoice id (its keccak256 is the on-chain `ref`, so each invoice is paid at most once per mandate) and an expiry |
+| Agent | `checkPaymentRequest` | Refuses **before signing** if the chain or vault is wrong, the handle does not resolve to `payTo` (look-alike address), the merchant is not on the mandate's allow-list, the invoice was already paid, or the amount is above what the mandate can pay now. Reports whether the owner will have to approve it |
+| Agent | `signPaymentIntent` | EIP-712 `PaymentIntent` for exactly that request |
+| Merchant | `matchesRequest`, `submitIntent` | The intent pays this merchant this amount for this invoice; the relay is simulated first, so a forged, replayed or over-budget intent costs nothing |
+| Merchant | `verifyPayment`, `pendingStatus` | Ship only when the receipt holds a `Paid` event from the vault for this merchant, amount and invoice; on `PaymentEscalated`, wait for the owner |
+| Both | `revertReason` | The vault's custom error by name (`RefAlreadyUsed`, `OverBudget`, …) |
+
+`scripts/checkout-demo.ts` runs a real HTTP server (node:http) with a paid endpoint and an agent that buys from it. `npm run checkout:aevum` (2026-12-01, real tUSD8, the same vault and directory):
+
+| Step | Result | Transaction |
+|---|---|---|
+| 1. Merchant claims `demo-bookshop-41901` | ok | [gas for merchant](https://explorer-test.qday.info/tx/0xd1c2a8f9c06848c34415b4a5c9acb5a64bec28cffe7d2d7e1b340d5f25d3c526) · [registerMerchant](https://explorer-test.qday.info/tx/0x3f3dfec6680b6b0630a36b81d2454b78f31c10a3e210f60035713d2c26e01625) |
+| 2. Owner issues mandate 3 to a fresh session key: 0.3 per payment, 0.5 a day, this merchant only | ok | [createMandate](https://explorer-test.qday.info/tx/0x8953219fdeca1e254a4cf3eda0ca08e949ae1b3245c59300fa5ab8ed1f2e500f) |
+| 3. Agent `GET /report` → 402 (0.2 tUSD8, INV-3001) → signs → retries with the header; merchant relays and verifies | **200**, merchant +0.2 tUSD8, agent gas balance 0 | [payWithSig relayed by the merchant](https://explorer-test.qday.info/tx/0x2e736e1d9127ecbbad2309ff4eae1ecd747010c999533eb6824a4dcbb46a19bc) |
+| 4. Someone replays the captured payment header | **409** `RefAlreadyUsed`, refused in simulation | (no transaction) |
+| 5. A phishing copy of the shop asks to pay `demo-bookshop-41901` at a look-alike address | agent refuses before signing (`confirmPayee` false) | (no signature) |
+| 6. Agent `GET /dataset` costs 0.4, above the 0.3 cap | agent refuses before signing | (no signature) |
+
+`test/sdk.test.ts` covers the same paths on a local chain (6 tests, including a check that the SDK's hand-written ABI matches the compiled contracts).
+
 ## Owner console (`app/`)
 
 ![MandatePay console: an escalated payment waiting for approval, a mandate's budget bar and the on-chain activity log](docs/console.png)
@@ -189,9 +230,12 @@ contracts/PayeeDirectory.sol   confirmation of payee and agent identity (ERC-800
 contracts/mocks/MockUSD8.sol   local stand-in for tUSD8 (from the Aevum Starter Kit, MIT)
 test/MandateVault.test.ts      unit tests (Hardhat + viem)
 test/PayeeDirectory.test.ts    unit tests for handles, confirmation of payee and agent identity
+test/sdk.test.ts               SDK tests: full checkout, phishing, replay, caps, escalation, ABI match
 scripts/demo.ts                end-to-end walkthrough (local or Aevum)
 scripts/deploy.ts              deployment
 scripts/identity-demo.ts       directory walkthrough: handle, declared agent, phishing invoice refused
+scripts/checkout-demo.ts       HTTP 402 checkout: merchant API + agent using the SDK (local or Aevum)
+sdk/index.ts                   merchant and agent SDK: payment requests, checks, intents, relay, verification
 scripts/fork-check.ts          EIP-3009 deposit and payment against a fork of Aevum (real tUSD8)
 scripts/chain.ts               Aevum chain definition for hardhat-viem
 scripts/export-abi.mjs         writes app/abi.js from the compiled contract
@@ -201,7 +245,7 @@ video/                         demo video, its slides and the Playwright script 
 
 ## Roadmap
 
-- Merchant-side SDK: a one-line "pay with mandate" button that returns a `ref` for the agent to sign.
+- Publish `sdk/` as an npm package and add a browser build of the 402 flow (today it targets Node).
 - Agent identity: point `agentOf` at QDay's ERC-8004 registry once it opens (today `PayeeDirectory` holds the same data).
 - Per-merchant sub-budgets and category limits.
 - Notification hook for escalations (Telegram / email) driven by `PaymentEscalated` events.

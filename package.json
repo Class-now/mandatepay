@@ -12,7 +12,9 @@
     "app": "python3 -m http.server 8080 -d app",
     "fork:check": "cross-env FORK_AEVUM=1 hardhat run scripts/fork-check.ts",
     "identity": "hardhat run scripts/identity-demo.ts",
-    "identity:aevum": "hardhat run scripts/identity-demo.ts --network aevum"
+    "identity:aevum": "hardhat run scripts/identity-demo.ts --network aevum",
+    "checkout": "hardhat run scripts/checkout-demo.ts",
+    "checkout:aevum": "hardhat run scripts/checkout-demo.ts --network aevum"
   },
   "keywords": [],
   "author": "",
