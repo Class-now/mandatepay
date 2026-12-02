@@ -56,6 +56,29 @@ const DEMO = [
   ["7. Owner revokes the mandate", ["ok  revoke  0xeefb…41ba", "<span class='bad'>blocked</span>  INV-1004: MandateRevokedError"], "Revoked: the agent's very next payment fails. Merchant received 1.3 tUSD8 in total."],
 ];
 
+const IDENTITY = [
+  ["1. Merchant claims the handle demo-coffee-43299 from its own address", ["ok  registerMerchant  0xc8cd…ad8b"], "PayeeDirectory: a merchant owns a unique handle. QDay's ERC-8004 registry is not open yet, so we keep it in our own contract."],
+  ["2. Owner issues a mandate and declares the session key demo-shopping-agent", ["ok  createMandate  0x0155…6df1", "ok  declareAgent  0x44f5…a568"], "The owner says which agent acts for whom."],
+  ["3. Agent accepts its identity with a signature (no gas, relayed)", ["ok  acceptAgent  0xfe81…bd8d  confirmed=true"], "agentOf(sessionKey) now tells any merchant: demo-shopping-agent, acting for this owner."],
+  ["4. INV-2001: pay demo-coffee-43299 0.3 at its real address", ["ok  confirmPayee = true", "ok  payWithSig INV-2001  0xe2a2…0eb1"], "Confirmation of Payee is checked before the agent signs anything."],
+  ["5. Phishing invoice INV-2002: same handle, look-alike address", ["<span class='bad'>refused</span>  confirmPayee = false: no signature, no transaction"], "A look-alike address never gets a signature. The fake shop received nothing."],
+];
+const CHECKOUT = [
+  ["1. Merchant claims demo-bookshop-41901, owner issues mandate 3 (0.3 per payment, 0.5 a day)", ["ok  registerMerchant  0x3f3d…1625", "ok  createMandate  0x8953…500f"], "Merchant SDK: one TypeScript file, one dependency (viem). Any paid HTTP endpoint can accept agents."],
+  ["2. Agent GET /report → 402 Payment Required (0.2 tUSD8, INV-3001)", ["checkPaymentRequest: chain, vault, payee handle, allow-list, budget, replay … ok", "signPaymentIntent (EIP-712, off-chain)"], "The agent checks the request against its mandate before it signs."],
+  ["3. Agent retries with the X-Mandate-Payment header", ["merchant: matchesRequest → simulate → payWithSig  0x2e73…19bc", "ok  verifyPayment: Paid event, right merchant, amount, invoice", "<span class='ok'>200</span>  report delivered · merchant +0.2 tUSD8 · agent gas 0"], "The merchant relays and pays the gas. It ships only after the Paid event is in the receipt."],
+  ["4. Someone replays the captured header", ["<span class='bad'>409</span>  RefAlreadyUsed (refused in simulation, no transaction)"], "Replays cost the merchant nothing."],
+  ["5. Phishing copy of the shop · 6. GET /dataset costs 0.4 (cap 0.3)", ["<span class='bad'>refused</span>  confirmPayee = false, before signing", "<span class='bad'>refused</span>  above the per-payment cap, before signing"], "Bad requests are stopped on the agent's side, before a signature exists."],
+];
+async function runTerm(page, steps) {
+  for (const [head, lines, cap] of steps) {
+    await page.evaluate(([h, c]) => { term(`<div class="h">${h}</div>`); caption(c); }, [head, cap]);
+    await sleep(1200);
+    for (const l of lines) { await page.evaluate((x) => term(`<div>  ${x.replace(/^ok /, "<span class='ok'>ok</span> ")}</div>`), l); await sleep(900); }
+    await sleep(3600);
+  }
+}
+
 server.listen(0, async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ headless: true });
@@ -91,6 +114,16 @@ server.listen(0, async () => {
     await sleep(3300);
   }
   log("demo"); await sleep(1500);
+
+  await page.evaluate(() => { termReset(`Who is paid, and which agent paid <span class="sub mono" style="font-size:20px">npm run identity:aevum · 2026-11-28</span>`); caption("Added on 2026-11-28: agent identity and Confirmation of Payee, run on Aevum testnet."); });
+  await sleep(3000);
+  await runTerm(page, IDENTITY);
+  log("identity"); await sleep(1000);
+
+  await page.evaluate(() => { termReset(`Pay with mandate: HTTP 402 checkout <span class="sub mono" style="font-size:20px">npm run checkout:aevum · 2026-12-01</span>`); caption("Added on 2026-12-01: the merchant SDK. A real HTTP server sells a report to an agent on Aevum testnet."); });
+  await sleep(3000);
+  await runTerm(page, CHECKOUT);
+  log("checkout"); await sleep(1000);
 
   // Owner console, read-only view of the live vault.
   await warm.close();

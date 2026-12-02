@@ -2,7 +2,7 @@
 
 Give your AI agent a **mandate**, not a wallet.
 
-**Demo video (2:40):** [video/mandatepay-demo.mp4](video/mandatepay-demo.mp4) · **Live console:** https://class-now.github.io/mandatepay/ · **Merchant SDK:** [pay with mandate](#merchant-sdk-pay-with-mandate-sdkindexts)
+**Demo video (3:52, adds identity and the SDK checkout):** [video/mandatepay-demo.mp4](video/mandatepay-demo.mp4) · **Live console:** https://class-now.github.io/mandatepay/ · **Merchant SDK:** [pay with mandate](#merchant-sdk-pay-with-mandate-sdkindexts)
 
 AI agents are starting to buy things: API credits, train tickets, cloud hours, data. Today the choice is bad either way. Hand the agent a funded private key and one prompt injection can drain it. Make it ask a human for every purchase and it is no longer an agent.
 

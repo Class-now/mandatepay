@@ -78,7 +78,7 @@
 </div>
 
 <div class="scene" id="demo">
-  <h2 style="margin-bottom:18px">Live run on Aevum testnet <span class="sub mono" style="font-size:20px">npm run demo:aevum · real tUSD8</span></h2>
+  <h2 style="margin-bottom:18px" id="demoHead">Live run on Aevum testnet <span class="sub mono" style="font-size:20px">npm run demo:aevum · real tUSD8</span></h2>
   <div class="term mono" id="term"></div>
 </div>
 
@@ -89,8 +89,9 @@
     <div>Code&nbsp;&nbsp;&nbsp;&nbsp;github.com/Class-now/mandatepay</div>
     <div>Console class-now.github.io/mandatepay</div>
     <div>Vault&nbsp;&nbsp;&nbsp;0xe990d83f74ae1adf11360dd3af69eb8470768f22</div>
+    <div>Payees&nbsp;&nbsp;0x81c6f6d3e045aca5092adf9f30b910fc8c06f22e</div>
   </div>
-  <div class="sub" style="margin-top:36px">Solidity 0.8.24 · OpenZeppelin · Hardhat + viem · 18 tests · fork-tested against real tUSD8 · MIT</div>
+  <div class="sub" style="margin-top:36px">Solidity 0.8.24 · OpenZeppelin · Hardhat + viem · merchant SDK · 30 tests · fork-tested against real tUSD8 · MIT</div>
 </div>
 
 <div class="cap" id="cap"></div>
@@ -102,6 +103,7 @@
   };
   window.reveal = (n) => document.querySelectorAll(".scene.on li").forEach((li, i) => li.classList.toggle("show", i < n));
   window.term = (html) => { const t = document.getElementById("term"); t.innerHTML += html; t.scrollTop = t.scrollHeight; };
+  window.termReset = (head) => { const t = document.getElementById("term"); t.innerHTML = ""; t.style.lineHeight = "1.5"; document.getElementById("demoHead").innerHTML = head; };
   window.caption = (c) => { document.getElementById("cap").textContent = c || ""; };
 </script>
 </body>
